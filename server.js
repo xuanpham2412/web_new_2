@@ -11,6 +11,15 @@ const port = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.json());
 
+const path = require("path");
+
+// Phục vụ file tĩnh (HTML, CSS, JS)
+app.use(express.static(path.join(__dirname)));
+
+// Vào trang chủ → chuyển đến trang đăng nhập
+app.get("/", (req, res) => {
+  res.sendFile(path.join(__dirname, "dangnhap", "dangnhap.html"));
+});
 const pool = mysql.createPool({
   host: process.env.DB_HOST,
   port: Number(process.env.DB_PORT),
@@ -99,12 +108,10 @@ app.post("/api/login", async (req, res) => {
   try {
     const { ten_dang_nhap, mat_khau } = req.body;
     if (!ten_dang_nhap || !mat_khau) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "Vui long nhap day du tai khoan va mat khau.",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "Vui long nhap day du tai khoan va mat khau.",
+      });
     }
 
     const users = await query(
@@ -113,12 +120,10 @@ app.post("/api/login", async (req, res) => {
     );
 
     if (!users.length) {
-      return res
-        .status(401)
-        .json({
-          success: false,
-          message: "Tai khoan hoac mat khau khong chinh xac.",
-        });
+      return res.status(401).json({
+        success: false,
+        message: "Tai khoan hoac mat khau khong chinh xac.",
+      });
     }
 
     ok(res, users[0], "Dang nhap thanh cong");
@@ -131,12 +136,10 @@ app.post("/api/forgot-password", async (req, res) => {
   try {
     const { ten_dang_nhap, lien_he } = req.body;
     if (!ten_dang_nhap || !lien_he) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "Nhap ten dang nhap va email/so dien thoai.",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "Nhap ten dang nhap va email/so dien thoai.",
+      });
     }
 
     const rows = await query(
@@ -646,12 +649,10 @@ app.post("/api/diemso", async (req, res) => {
     const msv = await fkOrNull("sinh_vien", "msv", b.msv);
     const maMon = await fkOrNull("mon_hoc", "ma_mon", b.ma_mon);
     if (!msv || !maMon) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "MSSV hoac ma mon khong ton tai trong CSDL.",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "MSSV hoac ma mon khong ton tai trong CSDL.",
+      });
     }
     await query(
       "INSERT INTO diem_so (msv, ma_mon, diem_gk, diem_ck, diem_tong, xep_loai) VALUES (?, ?, ?, ?, ?, ?)",
@@ -678,12 +679,10 @@ app.put("/api/diemso/:id", async (req, res) => {
     const msv = await fkOrNull("sinh_vien", "msv", b.msv);
     const maMon = await fkOrNull("mon_hoc", "ma_mon", b.ma_mon);
     if (!msv || !maMon) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "MSSV hoac ma mon khong ton tai trong CSDL.",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "MSSV hoac ma mon khong ton tai trong CSDL.",
+      });
     }
     await query(
       "UPDATE diem_so SET msv=?, ma_mon=?, diem_gk=?, diem_ck=?, diem_tong=?, xep_loai=? WHERE msv=? AND ma_mon=?",
@@ -833,12 +832,10 @@ app.post("/api/thongbao", async (req, res) => {
     const title = String(req.body.title || "").trim();
     const content = String(req.body.content || "").trim();
     if (!title || !content) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "Tieu de va noi dung khong duoc de trong.",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "Tieu de va noi dung khong duoc de trong.",
+      });
     }
     await query("INSERT INTO thong_bao (tieu_de, noi_dung) VALUES (?, ?)", [
       title,
@@ -856,12 +853,10 @@ app.put("/api/thongbao/:id", async (req, res) => {
     const title = String(req.body.title || "").trim();
     const content = String(req.body.content || "").trim();
     if (!title || !content) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "Tieu de va noi dung khong duoc de trong.",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "Tieu de va noi dung khong duoc de trong.",
+      });
     }
     const result = await query(
       "UPDATE thong_bao SET tieu_de=?, noi_dung=? WHERE id=?",
@@ -994,12 +989,10 @@ app.get("/api/sinhvien-portal/:accountId", async (req, res) => {
     );
 
     if (!students.length) {
-      return res
-        .status(404)
-        .json({
-          success: false,
-          message: "Khong tim thay thong tin sinh vien cho tai khoan nay.",
-        });
+      return res.status(404).json({
+        success: false,
+        message: "Khong tim thay thong tin sinh vien cho tai khoan nay.",
+      });
     }
 
     const student = students[0];
