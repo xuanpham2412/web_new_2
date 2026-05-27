@@ -11,10 +11,8 @@ const port = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.json());
 
-// Phục vụ file tĩnh (HTML, CSS, JS)
 app.use(express.static(path.join(__dirname)));
 
-// Vào trang chủ → chuyển đến trang đăng nhập
 app.get("/", (req, res) => {
   res.sendFile(path.join(__dirname, "dangnhap", "dangnhap.html"));
 });
