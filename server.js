@@ -13,17 +13,19 @@ app.use(express.json());
 
 const pool = mysql.createPool({
   host: process.env.DB_HOST,
-  port: Number(process.env.DB_PORT || 3306),
+  port: Number(process.env.DB_PORT),
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
   ssl: {
-    ca: fs.readFileSync(path.join(__dirname, "ca.pem")),
+    ca: process.env.DB_SSL_CA
+      ? process.env.DB_SSL_CA.replace(/\\n/g, "\n")
+      : undefined,
+    rejectUnauthorized: true,
   },
   waitForConnections: true,
   connectionLimit: 10,
 });
-
 async function query(sql, params = []) {
   const [rows] = await pool.execute(sql, params);
   return rows;
@@ -35,7 +37,9 @@ function ok(res, data = null, message = "Thanh cong") {
 
 function fail(res, err, message = "Loi server") {
   console.error(message, err);
-  res.status(500).json({ success: false, message: `${message}: ${err.message}` });
+  res
+    .status(500)
+    .json({ success: false, message: `${message}: ${err.message}` });
 }
 
 async function initDatabase() {
@@ -80,7 +84,10 @@ function parseDiemId(id) {
 
 async function fkOrNull(table, column, value) {
   if (!value) return null;
-  const rows = await query(`SELECT ${column} FROM ${table} WHERE ${column} = ? LIMIT 1`, [value]);
+  const rows = await query(
+    `SELECT ${column} FROM ${table} WHERE ${column} = ? LIMIT 1`,
+    [value],
+  );
   return rows.length ? value : null;
 }
 
@@ -92,7 +99,12 @@ app.post("/api/login", async (req, res) => {
   try {
     const { ten_dang_nhap, mat_khau } = req.body;
     if (!ten_dang_nhap || !mat_khau) {
-      return res.status(400).json({ success: false, message: "Vui long nhap day du tai khoan va mat khau." });
+      return res
+        .status(400)
+        .json({
+          success: false,
+          message: "Vui long nhap day du tai khoan va mat khau.",
+        });
     }
 
     const users = await query(
@@ -101,7 +113,12 @@ app.post("/api/login", async (req, res) => {
     );
 
     if (!users.length) {
-      return res.status(401).json({ success: false, message: "Tai khoan hoac mat khau khong chinh xac." });
+      return res
+        .status(401)
+        .json({
+          success: false,
+          message: "Tai khoan hoac mat khau khong chinh xac.",
+        });
     }
 
     ok(res, users[0], "Dang nhap thanh cong");
@@ -114,7 +131,12 @@ app.post("/api/forgot-password", async (req, res) => {
   try {
     const { ten_dang_nhap, lien_he } = req.body;
     if (!ten_dang_nhap || !lien_he) {
-      return res.status(400).json({ success: false, message: "Nhap ten dang nhap va email/so dien thoai." });
+      return res
+        .status(400)
+        .json({
+          success: false,
+          message: "Nhap ten dang nhap va email/so dien thoai.",
+        });
     }
 
     const rows = await query(
@@ -131,7 +153,9 @@ app.post("/api/forgot-password", async (req, res) => {
     );
 
     if (!rows.length) {
-      return res.status(404).json({ success: false, message: "Thong tin xac minh khong dung." });
+      return res
+        .status(404)
+        .json({ success: false, message: "Thong tin xac minh khong dung." });
     }
 
     ok(res, { password: rows[0].mat_khau }, "Lay lai mat khau thanh cong");
@@ -143,11 +167,21 @@ app.post("/api/forgot-password", async (req, res) => {
 app.get("/api/options", async (req, res) => {
   try {
     const [khoa, lop, giangvien, monhoc, sinhvien] = await Promise.all([
-      query("SELECT ma_khoa value, CONCAT(ma_khoa, ' - ', ten_khoa) label FROM khoa ORDER BY ma_khoa"),
-      query("SELECT ma_lop value, CONCAT(ma_lop, ' - ', ten_lop) label FROM lop_hoc ORDER BY ma_lop"),
-      query("SELECT ma_gv value, CONCAT(ma_gv, ' - ', ten_gv) label FROM giang_vien ORDER BY ma_gv"),
-      query("SELECT ma_mon value, CONCAT(ma_mon, ' - ', ten_mon) label FROM mon_hoc ORDER BY ma_mon"),
-      query("SELECT msv value, CONCAT(msv, ' - ', ten_sv) label FROM sinh_vien ORDER BY msv"),
+      query(
+        "SELECT ma_khoa value, CONCAT(ma_khoa, ' - ', ten_khoa) label FROM khoa ORDER BY ma_khoa",
+      ),
+      query(
+        "SELECT ma_lop value, CONCAT(ma_lop, ' - ', ten_lop) label FROM lop_hoc ORDER BY ma_lop",
+      ),
+      query(
+        "SELECT ma_gv value, CONCAT(ma_gv, ' - ', ten_gv) label FROM giang_vien ORDER BY ma_gv",
+      ),
+      query(
+        "SELECT ma_mon value, CONCAT(ma_mon, ' - ', ten_mon) label FROM mon_hoc ORDER BY ma_mon",
+      ),
+      query(
+        "SELECT msv value, CONCAT(msv, ' - ', ten_sv) label FROM sinh_vien ORDER BY msv",
+      ),
     ]);
     ok(res, { khoa, lop, giangvien, monhoc, sinhvien });
   } catch (err) {
@@ -186,7 +220,14 @@ app.post("/api/sinhvien", async (req, res) => {
     const maLop = await fkOrNull("lop_hoc", "ma_lop", b.lop);
     await query(
       "INSERT INTO sinh_vien (msv, ten_sv, ma_khoa, ma_lop, email, trang_thai) VALUES (?, ?, ?, ?, ?, ?)",
-      [b.id, b.name, maKhoa, maLop, nullIfEmpty(b.email), b.status || "dang hoc"],
+      [
+        b.id,
+        b.name,
+        maKhoa,
+        maLop,
+        nullIfEmpty(b.email),
+        b.status || "dang hoc",
+      ],
     );
     await logActivity("Them", "sinh vien", b.name);
     ok(res, null, "Them sinh vien thanh cong");
@@ -202,7 +243,14 @@ app.put("/api/sinhvien/:id", async (req, res) => {
     const maLop = await fkOrNull("lop_hoc", "ma_lop", b.lop);
     await query(
       "UPDATE sinh_vien SET ten_sv=?, ma_khoa=?, ma_lop=?, email=?, trang_thai=? WHERE msv=?",
-      [b.name, maKhoa, maLop, nullIfEmpty(b.email), b.status || "dang hoc", req.params.id],
+      [
+        b.name,
+        maKhoa,
+        maLop,
+        nullIfEmpty(b.email),
+        b.status || "dang hoc",
+        req.params.id,
+      ],
     );
     await logActivity("Sua", "sinh vien", b.name);
     ok(res, null, "Sua sinh vien thanh cong");
@@ -224,7 +272,9 @@ app.delete("/api/sinhvien/:id", async (req, res) => {
 
 app.get("/api/giangvien", async (req, res) => {
   try {
-    ok(res, await query(`
+    ok(
+      res,
+      await query(`
       SELECT
         gv.ma_gv id,
         gv.ten_gv name,
@@ -238,7 +288,8 @@ app.get("/api/giangvien", async (req, res) => {
       FROM giang_vien gv
       LEFT JOIN khoa k ON k.ma_khoa = gv.ma_khoa
       ORDER BY gv.ma_gv
-    `));
+    `),
+    );
   } catch (err) {
     fail(res, err, "Loi lay giang vien");
   }
@@ -250,7 +301,15 @@ app.post("/api/giangvien", async (req, res) => {
     const maKhoa = await fkOrNull("khoa", "ma_khoa", b.khoa);
     await query(
       "INSERT INTO giang_vien (ma_gv, ten_gv, email, ma_khoa, mon_day_chinh, hoc_vi, so_dien_thoai) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      [b.id, b.name, nullIfEmpty(b.email), maKhoa, nullIfEmpty(b.mainSubject), nullIfEmpty(b.hocvi), nullIfEmpty(b.phone)],
+      [
+        b.id,
+        b.name,
+        nullIfEmpty(b.email),
+        maKhoa,
+        nullIfEmpty(b.mainSubject),
+        nullIfEmpty(b.hocvi),
+        nullIfEmpty(b.phone),
+      ],
     );
     await logActivity("Them", "giang vien", b.name);
     ok(res, null, "Them giang vien thanh cong");
@@ -265,7 +324,15 @@ app.put("/api/giangvien/:id", async (req, res) => {
     const maKhoa = await fkOrNull("khoa", "ma_khoa", b.khoa);
     await query(
       "UPDATE giang_vien SET ten_gv=?, email=?, ma_khoa=?, mon_day_chinh=?, hoc_vi=?, so_dien_thoai=? WHERE ma_gv=?",
-      [b.name, nullIfEmpty(b.email), maKhoa, nullIfEmpty(b.mainSubject), nullIfEmpty(b.hocvi), nullIfEmpty(b.phone), req.params.id],
+      [
+        b.name,
+        nullIfEmpty(b.email),
+        maKhoa,
+        nullIfEmpty(b.mainSubject),
+        nullIfEmpty(b.hocvi),
+        nullIfEmpty(b.phone),
+        req.params.id,
+      ],
     );
     await logActivity("Sua", "giang vien", b.name);
     ok(res, null, "Sua giang vien thanh cong");
@@ -276,10 +343,16 @@ app.put("/api/giangvien/:id", async (req, res) => {
 
 app.delete("/api/giangvien/:id", async (req, res) => {
   try {
-    await query("UPDATE khoa SET truong_khoa=NULL WHERE truong_khoa=?", [req.params.id]);
-    await query("UPDATE lop_hoc SET gv_chu_nghiem=NULL WHERE gv_chu_nghiem=?", [req.params.id]);
+    await query("UPDATE khoa SET truong_khoa=NULL WHERE truong_khoa=?", [
+      req.params.id,
+    ]);
+    await query("UPDATE lop_hoc SET gv_chu_nghiem=NULL WHERE gv_chu_nghiem=?", [
+      req.params.id,
+    ]);
     await query("UPDATE mon_hoc SET ma_gv=NULL WHERE ma_gv=?", [req.params.id]);
-    await query("UPDATE lich_hoc SET ma_gv=NULL WHERE ma_gv=?", [req.params.id]);
+    await query("UPDATE lich_hoc SET ma_gv=NULL WHERE ma_gv=?", [
+      req.params.id,
+    ]);
     await query("DELETE FROM giang_vien WHERE ma_gv=?", [req.params.id]);
     await logActivity("Xoa", "giang vien", req.params.id);
     ok(res, null, "Xoa giang vien thanh cong");
@@ -290,7 +363,9 @@ app.delete("/api/giangvien/:id", async (req, res) => {
 
 app.get("/api/khoa", async (req, res) => {
   try {
-    ok(res, await query(`
+    ok(
+      res,
+      await query(`
       SELECT
         k.ma_khoa id,
         k.ten_khoa name,
@@ -302,7 +377,8 @@ app.get("/api/khoa", async (req, res) => {
       FROM khoa k
       LEFT JOIN giang_vien gv ON gv.ma_gv = k.truong_khoa
       ORDER BY k.ma_khoa
-    `));
+    `),
+    );
   } catch (err) {
     fail(res, err, "Loi lay khoa");
   }
@@ -314,7 +390,14 @@ app.post("/api/khoa", async (req, res) => {
     const truongKhoa = await fkOrNull("giang_vien", "ma_gv", b.dean);
     await query(
       "INSERT INTO khoa (ma_khoa, ten_khoa, truong_khoa, so_sinh_vien, so_giang_vien, trang_thai) VALUES (?, ?, ?, ?, ?, ?)",
-      [b.id, b.name, truongKhoa, b.students || 0, b.teachers || 0, b.status || "hoat dong"],
+      [
+        b.id,
+        b.name,
+        truongKhoa,
+        b.students || 0,
+        b.teachers || 0,
+        b.status || "hoat dong",
+      ],
     );
     await logActivity("Them", "khoa", b.name);
     ok(res, null, "Them khoa thanh cong");
@@ -329,7 +412,14 @@ app.put("/api/khoa/:id", async (req, res) => {
     const truongKhoa = await fkOrNull("giang_vien", "ma_gv", b.dean);
     await query(
       "UPDATE khoa SET ten_khoa=?, truong_khoa=?, so_sinh_vien=?, so_giang_vien=?, trang_thai=? WHERE ma_khoa=?",
-      [b.name, truongKhoa, b.students || 0, b.teachers || 0, b.status || "hoat dong", req.params.id],
+      [
+        b.name,
+        truongKhoa,
+        b.students || 0,
+        b.teachers || 0,
+        b.status || "hoat dong",
+        req.params.id,
+      ],
     );
     await logActivity("Sua", "khoa", b.name);
     ok(res, null, "Sua khoa thanh cong");
@@ -340,10 +430,18 @@ app.put("/api/khoa/:id", async (req, res) => {
 
 app.delete("/api/khoa/:id", async (req, res) => {
   try {
-    await query("UPDATE sinh_vien SET ma_khoa=NULL WHERE ma_khoa=?", [req.params.id]);
-    await query("UPDATE giang_vien SET ma_khoa=NULL WHERE ma_khoa=?", [req.params.id]);
-    await query("UPDATE lop_hoc SET ma_khoa=NULL WHERE ma_khoa=?", [req.params.id]);
-    await query("UPDATE mon_hoc SET ma_khoa=NULL WHERE ma_khoa=?", [req.params.id]);
+    await query("UPDATE sinh_vien SET ma_khoa=NULL WHERE ma_khoa=?", [
+      req.params.id,
+    ]);
+    await query("UPDATE giang_vien SET ma_khoa=NULL WHERE ma_khoa=?", [
+      req.params.id,
+    ]);
+    await query("UPDATE lop_hoc SET ma_khoa=NULL WHERE ma_khoa=?", [
+      req.params.id,
+    ]);
+    await query("UPDATE mon_hoc SET ma_khoa=NULL WHERE ma_khoa=?", [
+      req.params.id,
+    ]);
     await query("DELETE FROM khoa WHERE ma_khoa=?", [req.params.id]);
     await logActivity("Xoa", "khoa", req.params.id);
     ok(res, null, "Xoa khoa thanh cong");
@@ -354,7 +452,9 @@ app.delete("/api/khoa/:id", async (req, res) => {
 
 app.get("/api/monhoc", async (req, res) => {
   try {
-    ok(res, await query(`
+    ok(
+      res,
+      await query(`
       SELECT
         mh.ma_mon id,
         mh.ten_mon name,
@@ -368,7 +468,8 @@ app.get("/api/monhoc", async (req, res) => {
       LEFT JOIN khoa k ON k.ma_khoa = mh.ma_khoa
       LEFT JOIN giang_vien gv ON gv.ma_gv = mh.ma_gv
       ORDER BY mh.ma_mon
-    `));
+    `),
+    );
   } catch (err) {
     fail(res, err, "Loi lay mon hoc");
   }
@@ -397,7 +498,14 @@ app.put("/api/monhoc/:id", async (req, res) => {
     const maGv = await fkOrNull("giang_vien", "ma_gv", b.teacher);
     await query(
       "UPDATE mon_hoc SET ten_mon=?, so_tin_chi=?, ma_khoa=?, ma_gv=?, trang_thai=? WHERE ma_mon=?",
-      [b.name, b.credits || 0, maKhoa, maGv, b.status || "dang mo", req.params.id],
+      [
+        b.name,
+        b.credits || 0,
+        maKhoa,
+        maGv,
+        b.status || "dang mo",
+        req.params.id,
+      ],
     );
     await logActivity("Sua", "mon hoc", b.name);
     ok(res, null, "Sua mon hoc thanh cong");
@@ -420,7 +528,9 @@ app.delete("/api/monhoc/:id", async (req, res) => {
 
 app.get("/api/lophoc", async (req, res) => {
   try {
-    ok(res, await query(`
+    ok(
+      res,
+      await query(`
       SELECT
         lh.ma_lop id,
         lh.ten_lop name,
@@ -435,7 +545,8 @@ app.get("/api/lophoc", async (req, res) => {
       LEFT JOIN khoa k ON k.ma_khoa = lh.ma_khoa
       LEFT JOIN giang_vien gv ON gv.ma_gv = lh.gv_chu_nghiem
       ORDER BY lh.ma_lop
-    `));
+    `),
+    );
   } catch (err) {
     fail(res, err, "Loi lay lop hoc");
   }
@@ -448,7 +559,15 @@ app.post("/api/lophoc", async (req, res) => {
     const gvChuNhiem = await fkOrNull("giang_vien", "ma_gv", b.advisor);
     await query(
       "INSERT INTO lop_hoc (ma_lop, ten_lop, ma_khoa, gv_chu_nghiem, si_so, hoc_ki, trang_thai) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      [b.id, b.name, maKhoa, gvChuNhiem, b.size || 0, nullIfEmpty(b.semester), b.status || "hoat dong"],
+      [
+        b.id,
+        b.name,
+        maKhoa,
+        gvChuNhiem,
+        b.size || 0,
+        nullIfEmpty(b.semester),
+        b.status || "hoat dong",
+      ],
     );
     await logActivity("Them", "lop hoc", b.name);
     ok(res, null, "Them lop hoc thanh cong");
@@ -464,7 +583,15 @@ app.put("/api/lophoc/:id", async (req, res) => {
     const gvChuNhiem = await fkOrNull("giang_vien", "ma_gv", b.advisor);
     await query(
       "UPDATE lop_hoc SET ten_lop=?, ma_khoa=?, gv_chu_nghiem=?, si_so=?, hoc_ki=?, trang_thai=? WHERE ma_lop=?",
-      [b.name, maKhoa, gvChuNhiem, b.size || 0, nullIfEmpty(b.semester), b.status || "hoat dong", req.params.id],
+      [
+        b.name,
+        maKhoa,
+        gvChuNhiem,
+        b.size || 0,
+        nullIfEmpty(b.semester),
+        b.status || "hoat dong",
+        req.params.id,
+      ],
     );
     await logActivity("Sua", "lop hoc", b.name);
     ok(res, null, "Sua lop hoc thanh cong");
@@ -475,7 +602,9 @@ app.put("/api/lophoc/:id", async (req, res) => {
 
 app.delete("/api/lophoc/:id", async (req, res) => {
   try {
-    await query("UPDATE sinh_vien SET ma_lop=NULL WHERE ma_lop=?", [req.params.id]);
+    await query("UPDATE sinh_vien SET ma_lop=NULL WHERE ma_lop=?", [
+      req.params.id,
+    ]);
     await query("DELETE FROM lich_hoc WHERE ma_lop=?", [req.params.id]);
     await query("DELETE FROM lop_hoc WHERE ma_lop=?", [req.params.id]);
     await logActivity("Xoa", "lop hoc", req.params.id);
@@ -487,7 +616,9 @@ app.delete("/api/lophoc/:id", async (req, res) => {
 
 app.get("/api/diemso", async (req, res) => {
   try {
-    ok(res, await query(`
+    ok(
+      res,
+      await query(`
       SELECT
         CONCAT(ds.msv, '__', ds.ma_mon) id,
         ds.msv,
@@ -502,7 +633,8 @@ app.get("/api/diemso", async (req, res) => {
       LEFT JOIN sinh_vien sv ON sv.msv = ds.msv
       LEFT JOIN mon_hoc mh ON mh.ma_mon = ds.ma_mon
       ORDER BY ds.msv, ds.ma_mon
-    `));
+    `),
+    );
   } catch (err) {
     fail(res, err, "Loi lay diem so");
   }
@@ -514,11 +646,23 @@ app.post("/api/diemso", async (req, res) => {
     const msv = await fkOrNull("sinh_vien", "msv", b.msv);
     const maMon = await fkOrNull("mon_hoc", "ma_mon", b.ma_mon);
     if (!msv || !maMon) {
-      return res.status(400).json({ success: false, message: "MSSV hoac ma mon khong ton tai trong CSDL." });
+      return res
+        .status(400)
+        .json({
+          success: false,
+          message: "MSSV hoac ma mon khong ton tai trong CSDL.",
+        });
     }
     await query(
       "INSERT INTO diem_so (msv, ma_mon, diem_gk, diem_ck, diem_tong, xep_loai) VALUES (?, ?, ?, ?, ?, ?)",
-      [msv, maMon, b.process || 0, b.exam || 0, b.final || 0, nullIfEmpty(b.status)],
+      [
+        msv,
+        maMon,
+        b.process || 0,
+        b.exam || 0,
+        b.final || 0,
+        nullIfEmpty(b.status),
+      ],
     );
     await logActivity("Them", "diem so", `${b.msv} - ${b.ma_mon}`);
     ok(res, null, "Them diem so thanh cong");
@@ -534,11 +678,25 @@ app.put("/api/diemso/:id", async (req, res) => {
     const msv = await fkOrNull("sinh_vien", "msv", b.msv);
     const maMon = await fkOrNull("mon_hoc", "ma_mon", b.ma_mon);
     if (!msv || !maMon) {
-      return res.status(400).json({ success: false, message: "MSSV hoac ma mon khong ton tai trong CSDL." });
+      return res
+        .status(400)
+        .json({
+          success: false,
+          message: "MSSV hoac ma mon khong ton tai trong CSDL.",
+        });
     }
     await query(
       "UPDATE diem_so SET msv=?, ma_mon=?, diem_gk=?, diem_ck=?, diem_tong=?, xep_loai=? WHERE msv=? AND ma_mon=?",
-      [msv, maMon, b.process || 0, b.exam || 0, b.final || 0, nullIfEmpty(b.status), old.msv, old.maMon],
+      [
+        msv,
+        maMon,
+        b.process || 0,
+        b.exam || 0,
+        b.final || 0,
+        nullIfEmpty(b.status),
+        old.msv,
+        old.maMon,
+      ],
     );
     await logActivity("Sua", "diem so", `${b.msv} - ${b.ma_mon}`);
     ok(res, null, "Sua diem so thanh cong");
@@ -550,7 +708,10 @@ app.put("/api/diemso/:id", async (req, res) => {
 app.delete("/api/diemso/:id", async (req, res) => {
   try {
     const old = parseDiemId(req.params.id);
-    await query("DELETE FROM diem_so WHERE msv=? AND ma_mon=?", [old.msv, old.maMon]);
+    await query("DELETE FROM diem_so WHERE msv=? AND ma_mon=?", [
+      old.msv,
+      old.maMon,
+    ]);
     await logActivity("Xoa", "diem so", `${old.msv} - ${old.maMon}`);
     ok(res, null, "Xoa diem so thanh cong");
   } catch (err) {
@@ -560,7 +721,9 @@ app.delete("/api/diemso/:id", async (req, res) => {
 
 app.get("/api/lichhoc", async (req, res) => {
   try {
-    ok(res, await query(`
+    ok(
+      res,
+      await query(`
       SELECT
         lh.id,
         lh.thu weekday,
@@ -577,7 +740,8 @@ app.get("/api/lichhoc", async (req, res) => {
       LEFT JOIN mon_hoc mh ON mh.ma_mon = lh.ma_mon
       LEFT JOIN giang_vien gv ON gv.ma_gv = lh.ma_gv
       ORDER BY lh.id
-    `));
+    `),
+    );
   } catch (err) {
     fail(res, err, "Loi lay lich hoc");
   }
@@ -591,9 +755,20 @@ app.post("/api/lichhoc", async (req, res) => {
     const maLop = await fkOrNull("lop_hoc", "ma_lop", b.className);
     await query(
       "INSERT INTO lich_hoc (thu, ca, ma_mon, ma_gv, phong, ma_lop) VALUES (?, ?, ?, ?, ?, ?)",
-      [nullIfEmpty(b.weekday), nullIfEmpty(b.shift), maMon, maGv, nullIfEmpty(b.room), maLop],
+      [
+        nullIfEmpty(b.weekday),
+        nullIfEmpty(b.shift),
+        maMon,
+        maGv,
+        nullIfEmpty(b.room),
+        maLop,
+      ],
     );
-    await logActivity("Them", "lich hoc", `${b.weekday || ""} ${b.shift || ""}`);
+    await logActivity(
+      "Them",
+      "lich hoc",
+      `${b.weekday || ""} ${b.shift || ""}`,
+    );
     ok(res, null, "Them lich hoc thanh cong");
   } catch (err) {
     fail(res, err, "Loi them lich hoc");
@@ -608,7 +783,15 @@ app.put("/api/lichhoc/:id", async (req, res) => {
     const maLop = await fkOrNull("lop_hoc", "ma_lop", b.className);
     await query(
       "UPDATE lich_hoc SET thu=?, ca=?, ma_mon=?, ma_gv=?, phong=?, ma_lop=? WHERE id=?",
-      [nullIfEmpty(b.weekday), nullIfEmpty(b.shift), maMon, maGv, nullIfEmpty(b.room), maLop, req.params.id],
+      [
+        nullIfEmpty(b.weekday),
+        nullIfEmpty(b.shift),
+        maMon,
+        maGv,
+        nullIfEmpty(b.room),
+        maLop,
+        req.params.id,
+      ],
     );
     await logActivity("Sua", "lich hoc", `${b.weekday || ""} ${b.shift || ""}`);
     ok(res, null, "Sua lich hoc thanh cong");
@@ -650,9 +833,17 @@ app.post("/api/thongbao", async (req, res) => {
     const title = String(req.body.title || "").trim();
     const content = String(req.body.content || "").trim();
     if (!title || !content) {
-      return res.status(400).json({ success: false, message: "Tieu de va noi dung khong duoc de trong." });
+      return res
+        .status(400)
+        .json({
+          success: false,
+          message: "Tieu de va noi dung khong duoc de trong.",
+        });
     }
-    await query("INSERT INTO thong_bao (tieu_de, noi_dung) VALUES (?, ?)", [title, content]);
+    await query("INSERT INTO thong_bao (tieu_de, noi_dung) VALUES (?, ?)", [
+      title,
+      content,
+    ]);
     await logActivity("Them", "thong bao", title);
     ok(res, null, "Them thong bao thanh cong");
   } catch (err) {
@@ -665,11 +856,21 @@ app.put("/api/thongbao/:id", async (req, res) => {
     const title = String(req.body.title || "").trim();
     const content = String(req.body.content || "").trim();
     if (!title || !content) {
-      return res.status(400).json({ success: false, message: "Tieu de va noi dung khong duoc de trong." });
+      return res
+        .status(400)
+        .json({
+          success: false,
+          message: "Tieu de va noi dung khong duoc de trong.",
+        });
     }
-    const result = await query("UPDATE thong_bao SET tieu_de=?, noi_dung=? WHERE id=?", [title, content, req.params.id]);
+    const result = await query(
+      "UPDATE thong_bao SET tieu_de=?, noi_dung=? WHERE id=?",
+      [title, content, req.params.id],
+    );
     if (!result.affectedRows) {
-      return res.status(404).json({ success: false, message: "Khong tim thay thong bao." });
+      return res
+        .status(404)
+        .json({ success: false, message: "Khong tim thay thong bao." });
     }
     await logActivity("Sua", "thong bao", title);
     ok(res, null, "Sua thong bao thanh cong");
@@ -680,9 +881,13 @@ app.put("/api/thongbao/:id", async (req, res) => {
 
 app.delete("/api/thongbao/:id", async (req, res) => {
   try {
-    const result = await query("DELETE FROM thong_bao WHERE id=?", [req.params.id]);
+    const result = await query("DELETE FROM thong_bao WHERE id=?", [
+      req.params.id,
+    ]);
     if (!result.affectedRows) {
-      return res.status(404).json({ success: false, message: "Khong tim thay thong bao." });
+      return res
+        .status(404)
+        .json({ success: false, message: "Khong tim thay thong bao." });
     }
     await logActivity("Xoa", "thong bao", req.params.id);
     ok(res, null, "Xoa thong bao thanh cong");
@@ -693,10 +898,18 @@ app.delete("/api/thongbao/:id", async (req, res) => {
 
 app.get("/api/dashboard", async (req, res) => {
   try {
-    const [sv] = await query("SELECT COUNT(*) total, SUM(trang_thai='dang hoc') active FROM sinh_vien");
-    const [gv] = await query("SELECT COUNT(*) total, SUM(hoc_vi='Tien si') doctor, SUM(hoc_vi='Thac si') master FROM giang_vien");
-    const [km] = await query("SELECT (SELECT COUNT(*) FROM khoa) khoa, (SELECT COUNT(*) FROM mon_hoc) monhoc, (SELECT COUNT(*) FROM lop_hoc) lophoc");
-    const [gpa] = await query("SELECT ROUND(COALESCE(AVG(student_gpa), 0), 2) avgGpa FROM (SELECT AVG(diem_tong) / 10 * 4 student_gpa FROM diem_so GROUP BY msv) x");
+    const [sv] = await query(
+      "SELECT COUNT(*) total, SUM(trang_thai='dang hoc') active FROM sinh_vien",
+    );
+    const [gv] = await query(
+      "SELECT COUNT(*) total, SUM(hoc_vi='Tien si') doctor, SUM(hoc_vi='Thac si') master FROM giang_vien",
+    );
+    const [km] = await query(
+      "SELECT (SELECT COUNT(*) FROM khoa) khoa, (SELECT COUNT(*) FROM mon_hoc) monhoc, (SELECT COUNT(*) FROM lop_hoc) lophoc",
+    );
+    const [gpa] = await query(
+      "SELECT ROUND(COALESCE(AVG(student_gpa), 0), 2) avgGpa FROM (SELECT AVG(diem_tong) / 10 * 4 student_gpa FROM diem_so GROUP BY msv) x",
+    );
     const distribution = await query(`
       SELECT COALESCE(k.ten_khoa, sv.ma_khoa, 'Chua phan khoa') name, COUNT(*) students
       FROM sinh_vien sv
@@ -781,7 +994,12 @@ app.get("/api/sinhvien-portal/:accountId", async (req, res) => {
     );
 
     if (!students.length) {
-      return res.status(404).json({ success: false, message: "Khong tim thay thong tin sinh vien cho tai khoan nay." });
+      return res
+        .status(404)
+        .json({
+          success: false,
+          message: "Khong tim thay thong tin sinh vien cho tai khoan nay.",
+        });
     }
 
     const student = students[0];
@@ -838,11 +1056,15 @@ initDatabase()
   .then(() => {
     app.listen(port, () => {
       console.log(`Server dang chay tai http://localhost:${port}`);
-      console.log(`Da ket noi MySQL database ${process.env.DB_NAME} tren Aiven`);
+      console.log(
+        `Da ket noi MySQL database ${process.env.DB_NAME} tren Aiven`,
+      );
     });
   })
   .catch((err) => {
-    console.error("Khong the ket noi MySQL tren Aiven. Hay kiem tra .env, ca.pem va trang thai service tren Aiven.");
+    console.error(
+      "Khong the ket noi MySQL tren Aiven. Hay kiem tra .env, ca.pem va trang thai service tren Aiven.",
+    );
     console.error(err.message);
     process.exit(1);
   });
