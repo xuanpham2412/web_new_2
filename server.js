@@ -11,10 +11,12 @@ const port = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.json());
 
-app.use(express.static(path.join(__dirname)));
+app.use("/dangnhap", express.static(path.join(__dirname, "dangnhap")));
+app.use("/admin", express.static(path.join(__dirname, "admin")));
+app.use("/sinhvien", express.static(path.join(__dirname, "sinhvien")));
 
 app.get("/", (req, res) => {
-  res.sendFile(path.join(__dirname, "dangnhap", "dangnhap.html"));
+  res.redirect("/dangnhap/dangnhap.html");
 });
 const pool = mysql.createPool({
   host: process.env.DB_HOST,
